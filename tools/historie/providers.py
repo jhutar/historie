@@ -160,7 +160,8 @@ def _to_gemini_part(item: dict) -> dict:
     if item["type"] == "text":
         return {"text": item["text"]}
     url = item["image_url"]["url"]
-    mime, b64 = url.split(",", 1)[0].replace("data:", "", 1).split(";", 1)
+    prefix, b64 = url.split(",", 1)
+    mime = prefix[len("data:"):].split(";", 1)[0]
     return {"inline_data": {"mime_type": mime, "data": b64}}
 
 

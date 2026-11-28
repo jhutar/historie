@@ -8,6 +8,7 @@ from historie.providers import (
     PROVIDERS,
     BaseProvider,
     ProviderError,
+    _to_gemini_part,
     get_provider,
 )
 
@@ -61,6 +62,17 @@ def test_transcribe_image_builds_data_url():
     expected = "data:image/jpeg;base64," + base64.b64encode(b"imgbytes").decode()
     assert parts[1]["image_url"]["url"] == expected
     assert p.calls[0][0] == {"role": "system", "content": "system"}
+
+
+def test_to_gemini_part_image_keeps_base64_payload():
+    b64 = base64.b64encode(b"imgbytes").decode()
+    url = f"data:image/jpeg;base64,{b64}"
+    part = _to_gemini_part({"type": "image_url", "image_url": {"url": url}})
+    assert part == {"inline_data": {"mime_type": "image/jpeg", "data": b64}}
+
+
+def test_to_gemini_part_text():
+    assert _to_gemini_part({"type": "text", "text": "ahoj"}) == {"text": "ahoj"}
 
 
 def test_get_provider_unknown():
