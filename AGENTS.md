@@ -31,7 +31,7 @@ uv run translate.py --help
 
 - Commits: Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`,
   `chore:`), English, imperative mood.
-- Python 3.11+, type hints on public functions, docstring on every function.
+- Python 3.14+, type hints on public functions, docstring on every function.
 - Logging via `logging` module only (no print). Use `logsetup.configure()`;
   log split decisions, token estimates, retries at INFO/DEBUG.
 - Fail fast. Only API calls retry (3×, exponential backoff).

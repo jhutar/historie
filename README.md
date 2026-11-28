@@ -15,7 +15,7 @@ Architecture and design decisions: see [docs/tool-design.md](docs/tool-design.md
 
 ## Requirements
 
-- Python 3.11+ and [uv](https://docs.astral.sh/uv/)
+- Python 3.14+ and [uv](https://docs.astral.sh/uv/)
 - API key for [AI Router](https://airouter.ch) (default provider):
   `AIROUTER_API_KEY`
 - Optional: `GEMINI_API_KEY` when using the Gemini provider
@@ -24,6 +24,7 @@ Architecture and design decisions: see [docs/tool-design.md](docs/tool-design.md
 
 ```bash
 cd tools
+uv python install 3.14   # only needed if uv Python downloads are set to 'manual'
 uv sync
 ```
 
