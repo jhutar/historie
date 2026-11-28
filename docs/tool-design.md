@@ -93,6 +93,9 @@ class BaseProvider(ABC):
 - `deskew(img) -> (img, angle)` — min-area rectangle on ink mask; applied
   only if |angle| < 5° (safety).
 - `enhance(img) -> img` — grayscale + CLAHE (clipLimit 2.0, 8x8 tiles).
+- `page_bbox(img) -> (x, y, w, h)` — paper area excluding dark scanner
+  frame: column/row with >50% pixels darker than 128 = frame. Applied
+  first in prepare.py and transcribe.py (frame wastes tokens, confuses model).
 - `content_bbox(img) -> (x, y, w, h)` — Otsu binarize, row/col ink
   projection, threshold at small fraction of max projection.
 - `crop_margins(img, padding) -> img` — via `content_bbox`.
