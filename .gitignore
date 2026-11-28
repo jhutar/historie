@@ -1,3 +1,9 @@
 # scan images stay local, untracked
 /*.jpg
 /*.png
+
+# generated output
+tools/out/
+
+# vim swap files
+.*.swp
