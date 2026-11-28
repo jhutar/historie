@@ -8,6 +8,8 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
+
 from historie import imaging
 from historie.logsetup import configure, get_logger
 
@@ -29,7 +31,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def prepare(img, *, margin: int, min_gutter: int, no_split: bool,
-            split_at: int | None) -> list[tuple[str, tuple[int, int, int, int], "object"]]:
+            split_at: int | None) -> list[tuple[str, tuple[int, int, int, int], np.ndarray]]:
     """Run the detection pipeline on a BGR image.
 
     Returns list of (page_id, bbox_in_original, cropped_image).
@@ -37,17 +39,20 @@ def prepare(img, *, margin: int, min_gutter: int, no_split: bool,
     rotation is around center so bboxes stay approximately valid.
     """
     log = get_logger("prepare")
-    if not no_split and split_at is not None:
+    if no_split:
+        halves = [img]
+        log.info("--no-split -> single page")
+    elif split_at is not None:
         halves = imaging.split_spread(img, split_at=split_at)
         log.info("forced split at x=%d -> %d halves", split_at, len(halves))
     else:
-        gutter = None if no_split else imaging.find_gutter(img, min_gutter)
+        gutter = imaging.find_gutter(img, min_gutter)
+        halves = (imaging.split_spread(img, min_gutter=min_gutter)
+                  if gutter is not None else [img])
         if gutter is not None:
             log.info("gutter found at x=%d (min_gutter=%d) -> splitting", gutter, min_gutter)
-            halves = imaging.split_spread(img, min_gutter=min_gutter)
         else:
             log.info("no gutter (min_gutter=%d) -> single page", min_gutter)
-            halves = [img]
 
     regions = []
     x_offset = 0
@@ -81,10 +86,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.rotate:
         img = imaging.rotate(img, args.rotate)
         log.info("rotated %d deg -> %dx%d", args.rotate, img.shape[1], img.shape[0])
-    px, py, pw, ph = imaging.page_bbox(img)
-    if (px, py, pw, ph) != (0, 0, img.shape[1], img.shape[0]):
-        log.info("page area %s, cropping dark frame", (px, py, pw, ph))
-        img = img[py:py + ph, px:px + pw]
+    img, frame = imaging.crop_dark_frame(img)
+    if frame:
+        log.info("page area %s, cropping dark frame", frame)
     img, angle = imaging.deskew(img)
     if angle:
         log.info("deskewed by %.2f deg", angle)
