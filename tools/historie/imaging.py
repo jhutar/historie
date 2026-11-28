@@ -257,6 +257,15 @@ def resize_cap(img: np.ndarray, max_side: int | None) -> np.ndarray:
     return cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
 
+def cap_pixels(img: np.ndarray, max_pixels: int) -> np.ndarray:
+    """Downscale so h*w <= max_pixels; unchanged (same object) if already under."""
+    h, w = img.shape[:2]
+    if h * w <= max_pixels:
+        return img
+    scale = math.sqrt(max_pixels / (h * w))
+    return cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+
+
 def estimate_tokens(img: np.ndarray, provider: str) -> int:
     """Estimate vision input tokens for an image under a provider's scheme.
 

@@ -112,6 +112,11 @@ class BaseProvider(ABC):
 - `tile_vertical(img, n, overlap=0.10) -> list[np.ndarray]` — N horizontal
   strips with overlap; n=1 → [img].
 - `resize_cap(img, max_side) -> img` — downscale only if needed.
+- `cap_pixels(img, max_pixels) -> img` — downscale so `h*w <= max_pixels`.
+  transcribe.py applies it per strip for Qwen-scheme providers before
+  encoding: server downscales to `max_pixels` anyway, so this is lossless
+  in quality and keeps the base64 payload under airouter's body limit
+  (413 on full-res scans).
 - `estimate_tokens(img, provider) -> int` —
   - Qwen: `ceil(h/28)*ceil(w/28)/4 + 2` after max_pixels (1,003,520)
     downscale math.

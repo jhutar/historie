@@ -70,6 +70,12 @@ def transcribe(args) -> tuple[str, str]:
 
     parts = []
     for i, strip in enumerate(strips, start=1):
+        if provider.token_scheme == "qwen":
+            capped = imaging.cap_pixels(strip, imaging.QWEN_MAX_PIXELS)
+            if capped is not strip:
+                log.info("tile %d: downscaled %dx%d -> %dx%d (Qwen max_pixels)",
+                         i, strip.shape[1], strip.shape[0], capped.shape[1], capped.shape[0])
+                strip = capped
         if args.tiles > 1:
             prompt = prompts.TRANSCRIBE_USER_TILED.format(
                 tiles=args.tiles, index=i, glossary_block=glossary_block)
@@ -93,6 +99,8 @@ def transcribe(args) -> tuple[str, str]:
 
     if args.self_correct:
         log.info("self-correct pass")
+        if provider.token_scheme == "qwen":
+            img = imaging.cap_pixels(img, imaging.QWEN_MAX_PIXELS)
         body = provider.transcribe_image(
             imaging.to_jpeg_bytes(img, quality=95), "image/jpeg",
             prompts.SELF_CORRECT_USER.format(transcript=body),

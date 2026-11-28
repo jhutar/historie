@@ -86,6 +86,17 @@ def test_resize_cap():
     assert imaging.resize_cap(img, 2000) is img
 
 
+def test_cap_pixels():
+    img = make_page(w=4056, h=3117)  # 12.6 MP, over Qwen max_pixels
+    capped = imaging.cap_pixels(img, imaging.QWEN_MAX_PIXELS)
+    assert capped.shape[0] * capped.shape[1] <= imaging.QWEN_MAX_PIXELS
+    # aspect ratio preserved
+    assert abs(capped.shape[1] / capped.shape[0] - 4056 / 3117) < 0.02
+    # under cap -> same object
+    small = np.zeros((100, 100), np.uint8)
+    assert imaging.cap_pixels(small, imaging.QWEN_MAX_PIXELS) is small
+
+
 def test_estimate_tokens_qwen_small():
     # 1000x1000 < max_pixels cap -> ceil(1000/28)=36 -> 36*36//4 + 2 = 326
     img = np.zeros((1000, 1000), np.uint8)
