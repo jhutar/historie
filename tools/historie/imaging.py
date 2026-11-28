@@ -145,6 +145,18 @@ def page_bbox(img: np.ndarray, dark_thresh: int = 128, frac: float = 0.5) -> tup
     return x0, y0, x1 - x0 + 1, y1 - y0 + 1
 
 
+def crop_dark_frame(img: np.ndarray, dark_thresh: int = 128,
+                    frac: float = 0.5) -> tuple[np.ndarray, tuple[int, int, int, int] | None]:
+    """Crop the dark scanner frame off; returns (cropped_img, bbox) or (img, None).
+
+    bbox is (x, y, w, h) of the kept page area; None if no frame was found.
+    """
+    x, y, w, h = page_bbox(img, dark_thresh, frac)
+    if (x, y, w, h) == (0, 0, img.shape[1], img.shape[0]):
+        return img, None
+    return img[y:y + h, x:x + w], (x, y, w, h)
+
+
 def content_bbox(img: np.ndarray) -> tuple[int, int, int, int]:
     """Bounding box (x, y, w, h) of ink content via row/col projections."""
     binary = _ink_mask(img)
@@ -185,19 +197,15 @@ def find_gutter(img: np.ndarray, min_gutter: int = 50) -> int | None:
     h, w = img.shape[:2]
     band = binary[:, int(0.40 * w) : int(0.60 * w)]
     col_ink = band.sum(axis=0) / 255
-    low = col_ink < max(2.0, 0.02 * np.median(col_ink[col_ink > 0]) if (col_ink > 0).any() else 2.0)
+    median_ink = np.median(col_ink[col_ink > 0]) if (col_ink > 0).any() else 0.0
+    low = col_ink < max(2.0, 0.02 * median_ink)
     # longest run of `low`
     best_len, best_start = 0, 0
-    cur_len, cur_start = 0, 0
+    cur_len = 0
     for i, is_low in enumerate(low):
-        if is_low:
-            if cur_len == 0:
-                cur_start = i
-            cur_len += 1
-            if cur_len > best_len:
-                best_len, best_start = cur_len, i - cur_len + 1
-        else:
-            cur_len = 0
+        cur_len = cur_len + 1 if is_low else 0
+        if cur_len > best_len:
+            best_len, best_start = cur_len, i - cur_len + 1
     if best_len < min_gutter:
         return None
     center = int(0.40 * w) + best_start + best_len // 2
