@@ -251,7 +251,7 @@ date: ...
 
 ```json
 [
-  {"old": "Nová Seninka", "modern": "Špiklice", "note": "historický název vs. moderní"}
+  {"old": "Špiklice", "modern": "Nová Seninka", "note": "historický název vs. moderní"}
 ]
 ```
 

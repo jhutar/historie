@@ -12,10 +12,10 @@ def test_glossary_block_empty():
 
 def test_glossary_block_formats_entries():
     block = prompts.glossary_block([
-        {"old": "Nová Seninka", "modern": "Špiklice", "note": "příklad"},
+        {"old": "Špiklice", "modern": "Nová Seninka", "note": "příklad"},
         {"old": "X", "modern": "Y"},
     ])
-    assert "- Nová Seninka = Špiklice — příklad" in block
+    assert "- Špiklice = Nová Seninka — příklad" in block
     assert block.endswith("- X = Y")
     assert "Slovník" in block
 
