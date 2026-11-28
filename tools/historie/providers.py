@@ -27,6 +27,10 @@ class BaseProvider(ABC):
     """Common interface for chat-completion providers with vision."""
 
     name: str = "base"
+    #: Provider name passed to imaging.estimate_tokens().
+    token_scheme: str = "qwen"
+    #: Whether the backend accepts the media_resolution kwarg (Gemini 3+).
+    supports_media_resolution: bool = False
 
     @abstractmethod
     def _call(self, messages: list[dict], *, temperature: float,
@@ -56,7 +60,7 @@ class BaseProvider(ABC):
 
     def transcribe_image(self, image_bytes: bytes, mime: str, prompt: str,
                          system: str, **kwargs) -> str:
-        """Send one image + text prompt; image content part first per OpenAI format."""
+        """Send one image + text prompt; text part first, image second (OpenAI format)."""
         data_url = f"data:{mime};base64,{base64.b64encode(image_bytes).decode()}"
         messages = [
             {"role": "system", "content": system},
@@ -101,6 +105,8 @@ class GeminiProvider(BaseProvider):
     """
 
     name = "gemini"
+    token_scheme = "gemini"
+    supports_media_resolution = True
     ENV_KEY = "GEMINI_API_KEY"
 
     def __init__(self, api_key: str | None = None):
@@ -116,23 +122,14 @@ class GeminiProvider(BaseProvider):
         model = kwargs.pop("model")
         media_resolution = kwargs.pop("media_resolution", None)
 
-        contents = []
-        system_parts = []
+        contents, system_parts = [], []
         for msg in messages:
-            role = "model" if msg["role"] == "assistant" else "user"
             if msg["role"] == "system":
                 system_parts.append(msg["content"])
                 continue
-            parts = []
-            for item in msg["content"] if isinstance(msg["content"], list) else [{"type": "text", "text": msg["content"]}]:
-                if item["type"] == "text":
-                    parts.append({"text": item["text"]})
-                elif item["type"] == "image_url":
-                    url = item["image_url"]["url"]
-                    mime, b64 = url.split(",", 1)[0].replace("data:", "", 1).split(";", 1)
-                    parts.append({"inline_data": {"mime_type": mime, "data": b64}})
-            # text before image (Gemini best practice)
-            parts.sort(key=lambda p: 0 if "text" in p else 1)
+            role = "model" if msg["role"] == "assistant" else "user"
+            parts = [_to_gemini_part(item) for item in _content_items(msg)]
+            parts.sort(key=lambda p: 0 if "text" in p else 1)  # text before image
             contents.append({"role": role, "parts": parts})
 
         config = {"temperature": temperature}
@@ -140,15 +137,29 @@ class GeminiProvider(BaseProvider):
             config["max_output_tokens"] = max_tokens
         if media_resolution:
             config["media_resolution"] = media_resolution
+        if system_parts:
+            config["system_instruction"] = "\n".join(system_parts)
 
-        t0 = time.monotonic()
         resp = self._client.models.generate_content(
-            model=model, contents=contents,
-            config=config,
-            **({"system_instruction": "\n".join(system_parts)} if system_parts else {}),
-        )
-        log.info("gemini: response in %.1fs", time.monotonic() - t0)
+            model=model, contents=contents, config=config)
         return resp.text or ""
+
+
+def _content_items(msg: dict) -> list[dict]:
+    """Normalize an OpenAI-format content field to a list of content parts."""
+    content = msg["content"]
+    if isinstance(content, list):
+        return content
+    return [{"type": "text", "text": content}]
+
+
+def _to_gemini_part(item: dict) -> dict:
+    """Convert one OpenAI content part to a Gemini part."""
+    if item["type"] == "text":
+        return {"text": item["text"]}
+    url = item["image_url"]["url"]
+    mime, b64 = url.split(",", 1)[0].replace("data:", "", 1).split(";", 1)
+    return {"inline_data": {"mime_type": mime, "data": b64}}
 
 
 PROVIDERS: dict[str, type[BaseProvider]] = {
