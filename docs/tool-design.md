@@ -35,7 +35,8 @@ historie/
       __init__.py
       providers.py         # BaseProvider, AIRouterProvider, GeminiProvider
       imaging.py           # OpenCV preprocessing: rotate, deskew, CLAHE,
-                           #   margin crop, tile split, token estimation
+                           #   margin crop, frame crop, tile split, token estimation
+      io.py                # glossary loading, Markdown writer
       logsetup.py          # logging config (file DEBUG, stderr WARNING)
       prompts.py           # shared prompt templates (Czech)
     prepare.py             # CLI: scan → page crops + regions.json
@@ -67,6 +68,8 @@ historie/
 ```python
 class BaseProvider(ABC):
     name: str
+    token_scheme: str            # 'qwen' | 'gemini', for token estimation
+    supports_media_resolution: bool
     @abstractmethod
     def chat(self, messages, *, temperature=0.2, max_tokens=None, **kw) -> str: ...
     def transcribe_image(self, image_bytes, mime, prompt, system, **kw) -> str: ...
@@ -82,7 +85,8 @@ class BaseProvider(ABC):
 - Retries: 3 attempts, exponential backoff (1s, 2s, 4s) on API/network
   errors only. Everything else fails fast.
 - Registry: `get_provider(name) -> BaseProvider`; new backend = 1 class +
-  1 dict entry.
+  1 dict entry. Class attrs `token_scheme` / `supports_media_resolution`
+  let CLIs adapt without provider-name checks.
 - Log at INFO: model, provider, estimated input tokens, response length,
   latency.
 
@@ -96,6 +100,7 @@ class BaseProvider(ABC):
 - `page_bbox(img) -> (x, y, w, h)` — paper area excluding dark scanner
   frame: column/row with >50% pixels darker than 128 = frame. Applied
   first in prepare.py and transcribe.py (frame wastes tokens, confuses model).
+- `crop_dark_frame(img) -> (img, bbox | None)` — page_bbox + slice wrapper.
 - `content_bbox(img) -> (x, y, w, h)` — Otsu binarize, row/col ink
   projection, threshold at small fraction of max projection.
 - `crop_margins(img, padding) -> img` — via `content_bbox`.
@@ -155,6 +160,7 @@ Outputs in `--out-dir`:
   "source": "zao_..._0003.jpg",
   "width": 4266,
   "height": 3243,
+  "deskew_angle": 0.573,
   "regions": [
     {"id": "p1", "bbox": [120, 95, 2010, 3050], "output": "zao_..._0003_p1.jpg"},
     {"id": "p2", "bbox": [2280, 90, 1980, 3060], "output": "zao_..._0003_p2.jpg"}
