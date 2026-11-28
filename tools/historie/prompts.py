@@ -16,24 +16,29 @@ Pravidla:
 - Zachovej původní pravopis a interpunkci.
 - Nečitelná slova či úseky označ jako [?], částečně čitelná jako [slo?o].
 - Nedoplňuj text, nepřekládej, nekomentuj.
-- Zapisuj i zápis v okrajích (marginalia), označ je předponou [okraj: ...]."""
+- Zapisuj i zápis v okrajích (marginalia), označ je předponou [okraj: ...].
+- Ignoruj případné nedokonalosti scanu kdy je někdy na okraji stránky vidět část předchozí/následující stránky kvůli nedokonalému otočení stránek při scanování."""
 
-TRANSCRIBE_USER = """Transkribuj přílohu (skan stránky historického rukopisu).
+TRANSCRIBE_USER = """Transkribuj přílohu (scan stránky nebo dvoustránky historického rukopisu).
 
 Na začátek vypiš jeden řádek: `Jazyk: <de|la|cs|směsice>`
 Následně přepiš celý text podle pravidel.
+
+Doplňkový slovník:
 {glossary_block}"""
 
 TRANSCRIBE_USER_TILED = """Transkribuj přílohu (vodorovný úsek stránky historického rukopisu, celek je rozdělen na {tiles} díly, toto je díl {index}).
 
 Na začátek vypiš jeden řádek: `Jazyk: <de|la|cs|směsice>`
 Následně přepiš celý text podle pravidel.
-Řádek řezaný na horní či dolní hraně úseku přepiš pouze, pokud je vidět alespoň polovina.
+Řádek řezaný na horní či dolní hraně úseku přepiš pouze pokud je vidět alespoň polovina.
+
+Doplňkový slovník:
 {glossary_block}"""
 
-SELF_CORRECT_SYSTEM = """Jsi zkušený paleograf. Zkontroluj transkripci historického rukopisu proti jeho skanu a oprav chyby: vynechaná slova, špatně přečtená písmena, zaměněné řádky. Zachovej původní pravopis. Nečitelné úseky označ [?]. Vrať pouze opravený text transkripce bez komentářů."""
+SELF_CORRECT_SYSTEM = """Jsi zkušený paleograf. Zkontroluj transkripci historického rukopisu proti jeho scanu a oprav chyby: vynechaná slova, špatně přečtená písmena, zaměněné řádky. Zachovej původní pravopis. Nečitelné úseky označ [?]. Vrať pouze opravený text transkripce bez komentářů."""
 
-SELF_CORRECT_USER = """Níže je transkripce skanu (příloha). Porovnej se skanem a oprav chyby:
+SELF_CORRECT_USER = """Níže je transkripce scanu (příloha). Porovnej se scanem a oprav chyby:
 
 {transcript}"""
 
@@ -55,6 +60,8 @@ Výstup ve dvou sekcích:
 
 Transkripce:
 {transcript}
+
+Doplňkový slovník:
 {glossary_block}"""
 
 
