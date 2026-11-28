@@ -81,6 +81,7 @@ class AIRouterProvider(BaseProvider):
 
     def __init__(self, api_key: str | None = None):
         import os
+
         import openai  # lazy
 
         key = api_key or os.environ.get(self.ENV_KEY)
@@ -111,6 +112,7 @@ class GeminiProvider(BaseProvider):
 
     def __init__(self, api_key: str | None = None):
         import os
+
         from google import genai  # lazy
 
         key = api_key or os.environ.get(self.ENV_KEY)

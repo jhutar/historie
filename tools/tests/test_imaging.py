@@ -148,5 +148,5 @@ def test_page_bbox_with_dark_frame():
 def test_page_bbox_no_frame():
     img = np.full((200, 300, 3), 255, np.uint8)
     img[50:150, 50:250] = 0  # some text
-    x, y, w, h = imaging.page_bbox(img)
+    _, _, w, h = imaging.page_bbox(img)
     assert (w, h) == (300, 200)

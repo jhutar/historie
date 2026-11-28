@@ -7,6 +7,7 @@ pure/local — no network, no ML models.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -62,7 +63,7 @@ def _exif_orientation_from_tiff(tiff: bytes) -> int:
 
 def load(path: str) -> np.ndarray:
     """Load image, applying EXIF orientation. Returns BGR uint8 array."""
-    data = open(path, "rb").read()
+    data = Path(path).read_bytes()
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise ValueError(f"cannot decode image: {path}")
@@ -194,7 +195,7 @@ def find_gutter(img: np.ndarray, min_gutter: int = 50) -> int | None:
     (40-60% of width); the run center must land in 45-55% of width.
     """
     binary = _ink_mask(img)
-    h, w = img.shape[:2]
+    _, w = img.shape[:2]
     band = binary[:, int(0.40 * w) : int(0.60 * w)]
     col_ink = band.sum(axis=0) / 255
     median_ink = np.median(col_ink[col_ink > 0]) if (col_ink > 0).any() else 0.0
@@ -234,11 +235,11 @@ def tile_vertical(img: np.ndarray, n: int = 1, overlap: float = 0.10) -> list[np
     if n <= 1:
         return [img]
     h = img.shape[0]
-    strip_h = int(math.ceil(h / n * (1 + overlap)))
+    strip_h = math.ceil(h / n * (1 + overlap))
     step = (h - strip_h) / (n - 1)
     strips = []
     for i in range(n):
-        y0 = int(round(i * step))
+        y0 = round(i * step)
         y1 = h if i == n - 1 else min(h, y0 + strip_h)
         strips.append(img[y0:y1, :])
     return strips

@@ -1,9 +1,8 @@
 """Unit tests for prompts and translate transcript parsing."""
 
+
 from historie import prompts
 from translate import parse_transcript
-
-import pytest
 
 
 def test_glossary_block_empty():
