@@ -38,16 +38,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def load_glossary(path: str | None) -> list[dict]:
-    """Load glossary entries; empty list if path None or missing."""
-    if not path:
-        return []
-    p = Path(path)
-    if not p.exists():
-        return []
-    return json.loads(p.read_text(encoding="utf-8"))
-
-
 def preprocess(img, *, rotate_deg: int, tiles: int, tile_overlap: float,
                max_side: int | None) -> list:
     """Rotate, crop dark frame, deskew, enhance, resize-cap, tile. Returns strips."""

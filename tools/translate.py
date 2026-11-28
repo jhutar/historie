@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import json
 import re
 import sys
 from pathlib import Path
 
 from historie import prompts
+from historie.io import load_glossary, write_output
 from historie.logsetup import configure, get_logger
 from historie.providers import PROVIDERS, ProviderError, get_provider
 
@@ -26,16 +26,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--verbose", action="store_true")
     p.add_argument("--debug", action="store_true")
     return p.parse_args(argv)
-
-
-def load_glossary(path: str | None) -> list[dict]:
-    """Load glossary entries; empty list if path None or missing."""
-    if not path:
-        return []
-    p = Path(path)
-    if not p.exists():
-        return []
-    return json.loads(p.read_text(encoding="utf-8"))
 
 
 def parse_transcript(path: Path) -> tuple[str, str]:
@@ -81,18 +71,14 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%s", e)
         return 1
 
-    frontmatter = "\n".join([
-        "---",
-        f"source_transcript: {src.name}",
-        f"language: {language}",
-        f"provider: {args.provider}",
-        f"model: {args.model}",
-        f"date: {dt.datetime.now().isoformat(timespec='seconds')}",
-        "---",
-    ])
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(f"{frontmatter}\n\n{result.strip()}\n", encoding="utf-8")
+    frontmatter = {
+        "source_transcript": src.name,
+        "language": language,
+        "provider": args.provider,
+        "model": args.model,
+        "date": dt.datetime.now().isoformat(timespec='seconds'),
+    }
+    out = write_output(args.out, frontmatter, result)
     log.info("wrote %s (%d chars)", out, len(result))
     return 0
 
