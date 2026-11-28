@@ -1,0 +1,304 @@
+# Historie — Handwritten Historical Document Digitization Tools
+
+Pipeline for transcribing and translating scanned handwritten historical
+documents (urbáře, matriky, 16.-17. century chancery script) using
+multimodal LLMs.
+
+## Goals
+
+- Best possible transcript quality: process images at max native resolution.
+- Provider-pluggable: AI Router (default) today, Gemini later, more later.
+- Cheap local preprocessing (OpenCV) before any API call.
+- Outputs are Markdown files under `transcribed/`, later converted to HTML
+  and published as GitHub Pages.
+
+## Pipeline
+
+```
+scan.jpg
+  → tools/prepare.py     → p1.jpg, p2.jpg (full-res crops) + regions.json
+  → tools/transcribe.py  → transcript.md  (original language, verbatim)
+  → tools/translate.py   → translation.md (modern Czech)
+```
+
+A later wrapper script walks a directory of scans, uses the manifests, and
+places outputs under `transcribed/<book_id>/<page>/`. Tools themselves stay
+single-input / single-output.
+
+## Directory layout
+
+```
+historie/
+  tools/
+    pyproject.toml         # uv-managed project
+    historie/              # shared library package
+      __init__.py
+      providers.py         # BaseProvider, AIRouterProvider, GeminiProvider
+      imaging.py           # OpenCV preprocessing: rotate, deskew, CLAHE,
+                           #   margin crop, tile split, token estimation
+      logsetup.py          # logging config (file DEBUG, stderr WARNING)
+      prompts.py           # shared prompt templates (Czech)
+    prepare.py             # CLI: scan → page crops + regions.json
+    transcribe.py          # CLI: image → transcript.md
+    translate.py           # CLI: transcript.md → translation.md
+    tests/
+      test_imaging.py
+      test_providers.py
+      test_prepare.py
+  glossary/
+    glossary.json          # [{old, modern, note}] historical names/terms
+  transcribed/
+    <book_id>/<page>/
+      regions.json
+      p1.jpg, p2.jpg
+      p1_transcript.md, p2_transcript.md
+      p1_translation.md, p2_translation.md
+  docs/
+    tool-design.md
+```
+
+`<book_id>` = filename prefix before `__NNNN`; `<page>` = the `NNNN`
+(e.g. `zao_ol1545_..._stare_mesto` / `0003`).
+
+## Shared library design
+
+### `providers.py`
+
+```python
+class BaseProvider(ABC):
+    name: str
+    @abstractmethod
+    def chat(self, messages, *, temperature=0.2, max_tokens=None, **kw) -> str: ...
+    def transcribe_image(self, image_bytes, mime, prompt, system, **kw) -> str: ...
+```
+
+- `AIRouterProvider` — `openai` SDK, `base_url=https://api.airouter.ch/v1`,
+  key from `AIROUTER_API_KEY`. Image = base64 `data:` URL in `image_url`
+  content part.
+- `GeminiProvider` — `google-genai` SDK, key from `GEMINI_API_KEY`. Inline
+  base64 image, text prompt placed BEFORE image (official best practice).
+  Supports `media_resolution` passthrough (Gemini 3+).
+- Lazy imports: SDK imported only when provider selected.
+- Retries: 3 attempts, exponential backoff (1s, 2s, 4s) on API/network
+  errors only. Everything else fails fast.
+- Registry: `get_provider(name) -> BaseProvider`; new backend = 1 class +
+  1 dict entry.
+- Log at INFO: model, provider, estimated input tokens, response length,
+  latency.
+
+### `imaging.py` (OpenCV + numpy)
+
+- `load(path) -> np.ndarray` — EXIF auto-rotate.
+- `rotate(img, deg)` — manual `--rotate {0,90,180,270}`.
+- `deskew(img) -> (img, angle)` — min-area rectangle on ink mask; applied
+  only if |angle| < 5° (safety).
+- `enhance(img) -> img` — grayscale + CLAHE (clipLimit 2.0, 8x8 tiles).
+- `content_bbox(img) -> (x, y, w, h)` — Otsu binarize, row/col ink
+  projection, threshold at small fraction of max projection.
+- `crop_margins(img, padding) -> img` — via `content_bbox`.
+- `find_gutter(img) -> x | None` — in central band (40-60% width), widest
+  low-ink vertical run; must be ≥ `min_gutter` px and within 45-55% of
+  width. Returns split x or None.
+- `split_spread(img, min_gutter) -> list[np.ndarray]` — 1 or 2 halves,
+  each independently margin-cropped.
+- `tile_vertical(img, n, overlap=0.10) -> list[np.ndarray]` — N horizontal
+  strips with overlap; n=1 → [img].
+- `resize_cap(img, max_side) -> img` — downscale only if needed.
+- `estimate_tokens(img, provider) -> int` —
+  - Qwen: `ceil(h/28)*ceil(w/28)/4 + 2` after max_pixels (1,003,520)
+    downscale math.
+  - Gemini: `ceil(w/768)*ceil(h/768) * 258`.
+- `to_jpeg_bytes(img, quality=90) -> bytes`
+
+### `logsetup.py`
+
+- File handler: `tools/logs/<tool>.log`, always DEBUG.
+- stderr handler: WARNING by default; `--verbose` → INFO; `--debug` → DEBUG.
+- Format: `%(asctime)s %(levelname)s %(name)s: %(message)s`.
+
+### `prompts.py`
+
+- `TRANSCRIBE_SYSTEM` (Czech): expert on 16.-17. c. Central European
+  manuscripts (German, Latin, Czech chancery script); transcribe verbatim,
+  preserve original spelling, mark illegible as `[?]`, detect language.
+- `TRANSCRIBE_USER`: image + instruction → frontmatter (language, notes) +
+  transcript body.
+- `SELF_CORRECT_USER`: transcript + image → fix against image.
+- `TRANSLATE_SYSTEM` / `TRANSLATE_USER`: transcript → modern Czech
+  translation + notes section (uncertain readings, glossary hits).
+- Glossary (`glossary/glossary.json`) injected into both transcribe and
+  translate prompts as name disambiguation list.
+
+## Tool: `prepare.py`
+
+Scan → full-resolution page crops + manifest.
+
+```
+prepare.py --image X.jpg --out-dir D [--margin 40] [--min-gutter 50]
+           [--no-split] [--split-at X] [--rotate 0|90|180|270]
+           [--debug] [--verbose]
+```
+
+Steps: load (EXIF) → manual rotate → deskew → content bbox → gutter
+detection → split if warranted → per-half margin crop → save full-res JPEG
+crops from the ORIGINAL (pre-enhancement) image.
+
+Outputs in `--out-dir`:
+- `<stem>_p1.jpg`, `<stem>_p2.jpg` (or just `_p1` for single page)
+- `<stem>_regions.json`:
+
+```json
+{
+  "source": "zao_..._0003.jpg",
+  "width": 4266,
+  "height": 3243,
+  "regions": [
+    {"id": "p1", "bbox": [120, 95, 2010, 3050], "output": "zao_..._0003_p1.jpg"},
+    {"id": "p2", "bbox": [2280, 90, 1980, 3060], "output": "zao_..._0003_p2.jpg"}
+  ]
+}
+```
+
+`bbox` = `[x, y, w, h]` in original image coordinates. Single page = 1
+region (uniform downstream).
+
+Failure modes: gutter detection can fail on bleed-heavy scans → split
+decision + measured gutter width/position logged at INFO; `--no-split`
+forces single page; `--split-at X` forces manual coordinate.
+
+## Tool: `transcribe.py`
+
+Image → verbatim transcript in original language.
+
+```
+transcribe.py --image X.jpg --out Y.md
+              --provider {airouter,gemini} --model M
+              [--lang de|la|cs]          # skip language detection
+              [--tiles N]                 # horizontal strips, default 1
+              [--tile-overlap 0.10]
+              [--max-side PX]             # downscale cap, default none
+              [--media-resolution N]      # Gemini only, warn-ignored elsewhere
+              [--self-correct]            # modular 2nd pass
+              [--rotate 0|90|180|270]
+              [--debug] [--verbose]
+```
+
+Flow per tile: preprocess (rotate → deskew → enhance → resize cap) →
+provider.transcribe_image → collect. Tiles merged in order; per-tile prompt
+instructs: "line cut at strip edge → include only if >50% visible" (avoids
+duplicate lines in overlap).
+
+Output `Y.md`:
+
+```markdown
+---
+source: zao_..._0003_p1.jpg
+language: de            # detected or forced via --lang
+provider: airouter
+model: Qwen3.8
+tiles: 3
+date: 2026-01-01T12:00:00
+---
+
+## Transkripce
+
+<verbatim transcript, original spelling, [?] markers>
+```
+
+`--self-correct`: second call with transcript + image, "fix against image";
+result replaces body. Off by default.
+
+Language: detected in the same call (no separate detection pass) unless
+`--lang` given.
+
+## Tool: `translate.py`
+
+Transcript → modern Czech translation. Text-only call (no image).
+
+```
+translate.py --input Y.md --out Z.md
+             --provider {airouter,gemini} --model M
+             [--glossary glossary/glossary.json]
+             [--debug] [--verbose]
+```
+
+Output `Z.md`:
+
+```markdown
+---
+source_transcript: p1_transcript.md
+language: de
+provider: airouter
+model: Qwen3.8
+date: ...
+---
+
+## Moderní český překlad
+
+<translation>
+
+## Poznámky
+
+- uncertain readings, glossary hits, archaic terms explained
+```
+
+## Glossary
+
+`glossary/glossary.json`:
+
+```json
+[
+  {"old": "Nová Seninka", "modern": "Špiklice", "note": "historický název vs. moderní"}
+]
+```
+
+Seed entry above; grows over time. Injected into transcribe (place-name
+disambiguation) and translate (name mapping) prompts.
+
+## Provider research notes (2026-07)
+
+- AI Router (https://airouter.ch/docs.html): OpenAI-compatible,
+  `https://api.airouter.ch/v1`, `Authorization: Bearer`. Vision models:
+  `Qwen3.8` (native vision, default), `DeepSeek-V4-Flash` (text-only,
+  images auto-routed to Qwen3.8 via "vision augmentation").
+- Qwen vision tokenization (https://docs.qwencloud.com/developer-guides/run-and-scale/token-counting):
+  `image_tokens = ceil(h/28)*ceil(w/28)/4 + 2`; image downscaled to fit
+  `max_pixels` (default 1,003,520 px) first. A 4266x3243 scan → ~1148x873
+  effective at default cap → tiling is the main quality lever.
+- Gemini (https://ai.google.dev/gemini-api/docs/image-understanding):
+  fixed 768x768 px tiles, 258 tokens/tile; `media_resolution` param
+  (Gemini 3+) caps tokens per image; put text prompt before image;
+  inline base64 limit 20 MB.
+- Historical handwriting + LLMs (https://arxiv.org/html/2410.24034v1):
+  prompting strategy (plain vs context vs correction) worth only 1-2pp;
+  model quality dominates.
+
+## Quality techniques (design decisions)
+
+- Tiling (`--tiles`): shrinks each input under provider pixel caps so more
+  native pixels survive. Primary quality/cost dial for both providers.
+- Margin crop + spread split (`prepare.py`): removes billed empty space,
+  separates 2-page scans. Full-res crops.
+- Per-line sub-images: REJECTED. Token math shows 14× more tokens on Qwen,
+  catastrophic on Gemini tile formula; 40 calls/page; layout context lost;
+  unreliable line detection on degraded scans.
+- `--self-correct`: optional 2nd pass, modular.
+- `temperature 0.2` for transcription stability.
+- Token estimation logged at INFO per request (quality/cost visibility).
+- Evaluation: no gold transcriptions exist → manual spot-check by owner;
+  `[?]` markers surface low-confidence spots.
+
+## Error handling & logging
+
+- Fail fast everywhere except API calls: 3 retries, exponential backoff
+  (1s/2s/4s) on network/API errors.
+- Missing API key → immediate clear error.
+- Logging: file `tools/logs/<tool>.log` always DEBUG; stderr WARNING
+  default, `--verbose` INFO, `--debug` DEBUG.
+
+## Dependencies (uv, managed in `tools/`)
+
+- `opencv-python-headless`, `numpy` — preprocessing
+- `openai` — AI Router client
+- `google-genai` — Gemini client (lazy import)
+- `pytest` — dev
