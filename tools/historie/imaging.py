@@ -188,42 +188,104 @@ def crop_margins(img: np.ndarray, padding: int = 40) -> np.ndarray:
     return img[y0:y1, x0:x1]
 
 
-def find_gutter(img: np.ndarray, min_gutter: int = 50) -> int | None:
-    """Find 2-page gutter x coordinate, or None.
+def _gutter_flank(col: np.ndarray, lo: int, hi: int, sub_lo: int, sub_hi: int) -> float | None:
+    """Median of the smoothed profile over a flanking stretch, or None if empty.
 
-    Looks for the widest low-ink vertical run inside the central band
-    (40-60% of width); the run center must land in 45-55% of width.
+    Used to verify text exists outside a gutter candidate: the whole band
+    stretch before the left run (lo:sub_lo) and after the right run
+    (sub_hi:hi) must be inked, proving the runs are pages, not image edges.
     """
+    seg = col[max(lo, sub_lo):min(hi, sub_hi)]
+    if seg.size == 0:
+        return None
+    return float(np.median(seg))
+
+
+def find_gutter(img: np.ndarray, min_gutter: int = 50,
+                low_frac: float = 0.10, ridge_ratio: float = 2.0) -> int | None:
+    """Find the sewn fold (dark vertical line) between two spread pages.
+
+    Landscape spreads only (w > h); returns None for portraits.
+
+    Model of a spread in the column ink profile: a dark ridge (the paper
+    fold / stitching line) rising between two wide low-ink runs (the blank
+    gutter), with text plateaus outside both runs. Steps:
+    1. smoothed column ink profile over the central band (25-75% width);
+    2. low-ink runs (below low_frac * median column ink, minimum len);
+    3. for each pair of consecutive runs both >= min_gutter wide, the flank
+       outside must still be inked (edges are not pages);
+    4. the fold = strongest column (ridge) in the gap between the runs,
+       provided it is ridge_ratio denser than the runs and near the center.
+
+    Returns the fold x coordinate, or None (caller falls back to middle).
+    """
+    h, w = img.shape[:2]
+    if w <= h:
+        return None
     binary = _ink_mask(img)
-    _, w = img.shape[:2]
-    band = binary[:, int(0.40 * w) : int(0.60 * w)]
-    col_ink = band.sum(axis=0) / 255
-    median_ink = np.median(col_ink[col_ink > 0]) if (col_ink > 0).any() else 0.0
-    low = col_ink < max(2.0, 0.02 * median_ink)
-    # longest run of `low`
-    best_len, best_start = 0, 0
-    cur_len = 0
-    for i, is_low in enumerate(low):
-        cur_len = cur_len + 1 if is_low else 0
-        if cur_len > best_len:
-            best_len, best_start = cur_len, i - cur_len + 1
-    if best_len < min_gutter:
-        return None
-    center = int(0.40 * w) + best_start + best_len // 2
-    if not (0.45 * w <= center <= 0.55 * w):
-        return None
-    return center
+    col = cv2.GaussianBlur(binary.sum(axis=0).astype(np.float32),
+                           (1, 15), 5).reshape(-1) / 255
+    positive = col[col > 0]
+    med = float(np.median(positive)) if positive.size else 0.0
+    thr = max(2.0, low_frac * med)
+    lo, hi = int(0.25 * w), int(0.75 * w)
+
+    runs: list[tuple[int, int]] = []
+    start = 0
+    in_run = False
+    for x in range(lo, hi):
+        low = col[x] < thr
+        if low and not in_run:
+            start, in_run = x, True
+        elif not low and in_run:
+            runs.append((start, x - 1))
+            in_run = False
+    if in_run:
+        runs.append((start, hi - 1))
+    # micro-runs inside the fold (lighter columns of a textured seam) would
+    # split the real gap; keep only runs >= min_gutter//4 wide
+    runs = [r for r in runs if r[1] - r[0] + 1 >= min_gutter // 4]
+
+    for (a1, b1), (a2, b2) in zip(runs, runs[1:]):
+        # each blank run must be wide enough; halves of min_gutter so an
+        # off-center fold still leaves two qualifying runs
+        if b1 - a1 + 1 < min_gutter // 2 or b2 - a2 + 1 < min_gutter // 2:
+            continue
+        left_flank = _gutter_flank(col, lo, hi, lo, a1)
+        right_flank = _gutter_flank(col, lo, hi, b2 + 1, hi)
+        if left_flank is None or right_flank is None:
+            continue
+        if left_flank < thr or right_flank < thr:
+            continue
+        g0, g1 = b1 + 1, a2 - 1
+        if g1 - g0 + 1 < min_gutter // 4:
+            continue
+        seg = col[g0:g1 + 1]
+        m = float(seg.max())
+        plateau = np.nonzero(seg >= 0.999 * m)[0]
+        ridge = g0 + int(round(float(plateau.mean())))
+        run_ink = max(np.median(col[a1:b1 + 1]), np.median(col[a2:b2 + 1]), 2.0)
+        if col[ridge] > ridge_ratio * run_ink and 0.35 * w <= ridge <= 0.65 * w:
+            return ridge
+    return None
 
 
 def split_spread(img: np.ndarray, min_gutter: int = 50,
                  split_at: int | None = None) -> list[np.ndarray]:
-    """Split a 2-page scan into [left, right]; [img] if no gutter.
+    """Split a scan into pages: [left, right], or [img] for a single page.
 
-    split_at forces a manual split coordinate.
+    Landscape images (w > h) are spreads and always split: at the sewn fold
+    when find_gutter() detects one, otherwise at the middle. Portraits are
+    single pages and returned untouched. split_at forces a coordinate.
     """
-    x = split_at if split_at is not None else find_gutter(img, min_gutter)
-    if x is None:
+    if split_at is not None:
+        return [img[:, :split_at], img[:, split_at:]]
+    h, w = img.shape[:2]
+    if w <= h:
         return [img]
+    x = find_gutter(img, min_gutter)
+    if x is None:
+        x = w // 2
     return [img[:, :x], img[:, x:]]
 
 

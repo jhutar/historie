@@ -39,20 +39,26 @@ def prepare(img, *, margin: int, min_gutter: int, no_split: bool,
     rotation is around center so bboxes stay approximately valid.
     """
     log = get_logger("prepare")
+    h, w = img.shape[:2]
     if no_split:
         halves = [img]
         log.info("--no-split -> single page")
     elif split_at is not None:
         halves = imaging.split_spread(img, split_at=split_at)
-        log.info("forced split at x=%d -> %d halves", split_at, len(halves))
+        log.info("forced split at x=%d -> 2 pages", split_at)
+    elif w <= h:
+        halves = [img]
+        log.info("portrait %dx%d -> single page", w, h)
     else:
-        gutter = imaging.find_gutter(img, min_gutter)
-        halves = (imaging.split_spread(img, min_gutter=min_gutter)
-                  if gutter is not None else [img])
-        if gutter is not None:
-            log.info("gutter found at x=%d (min_gutter=%d) -> splitting", gutter, min_gutter)
+        x = imaging.find_gutter(img, min_gutter)
+        if x is not None:
+            log.info("seam (fold) at x=%d (min_gutter=%d) -> 2 pages", x, min_gutter)
         else:
-            log.info("no gutter (min_gutter=%d) -> single page", min_gutter)
+            x = w // 2
+            log.info("no seam (min_gutter=%d), landscape -> middle split at x=%d",
+                     min_gutter, x)
+        halves = imaging.split_spread(img, split_at=x)
+        log.info("split at x=%d -> %d halves", x, len(halves))
 
     regions = []
     x_offset = 0

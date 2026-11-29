@@ -34,6 +34,15 @@ def test_prepare_no_split_flag():
     assert regions[0][0] == "p1"
 
 
+def test_prepare_portrait_single_page():
+    img = np.full((800, 300, 3), 255, np.uint8)
+    img[40:760, 50:240] = 0
+    regions = prepare.prepare(img, margin=10, min_gutter=50,
+                              no_split=False, split_at=None)
+    assert len(regions) == 1
+    assert regions[0][0] == "p1"
+
+
 def test_prepare_forced_split():
     regions = prepare.prepare(make_two_page(), margin=10, min_gutter=50,
                               no_split=False, split_at=400)

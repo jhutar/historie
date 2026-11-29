@@ -32,17 +32,45 @@ def test_crop_margins():
 
 
 def test_find_gutter_two_page():
-    # two text blocks with a clear central gutter
+    # two text blocks with a clear central gutter, no fold line
     img = np.full((300, 800, 3), 255, np.uint8)
     img[40:260, 50:330] = 0    # left page text
     img[40:260, 470:750] = 0   # right page text
+    # clean gutter has no ridge -> None; split falls back to middle
+    assert imaging.find_gutter(img, min_gutter=50) is None
+
+
+def test_find_gutter_seam():
+    # two pages + dark fold line (sewn paper) inside the gutter, off-center
+    img = np.full((300, 800, 3), 255, np.uint8)
+    img[40:260, 50:310] = 0    # left page text
+    img[40:260, 490:750] = 0   # right page text
+    img[40:260, 350:365] = 0   # fold line
     x = imaging.find_gutter(img, min_gutter=50)
     assert x is not None
-    assert 350 <= x <= 450
+    assert 345 <= x <= 370
+
+
+def test_find_gutter_portrait():
+    # portrait (single page) never reports a gutter, even with a seam
+    img = np.full((800, 300, 3), 255, np.uint8)
+    img[40:300, 120:180] = 0
+    img[300:760, 140:160] = 0
+    assert imaging.find_gutter(img, min_gutter=50) is None
 
 
 def test_find_gutter_single_page_none():
+    # landscape but text spans the full width: only image-edge "runs" exist,
+    # no flanking text -> no fold
     img = make_page(w=800, h=300, ink_box=(50, 40, 700, 220))
+    assert imaging.find_gutter(img, min_gutter=50) is None
+
+
+def test_find_gutter_landscape_dense_edges():
+    # full-bleed text edge-to-edge: nothing to detect, no false fold
+    img = np.full((300, 800, 3), 255, np.uint8)
+    img[:, :] = 128
+    img[20:280, 0:800] = 0
     assert imaging.find_gutter(img, min_gutter=50) is None
 
 
@@ -53,6 +81,24 @@ def test_split_spread():
     halves = imaging.split_spread(img, min_gutter=50)
     assert len(halves) == 2
     assert halves[0].shape[1] + halves[1].shape[1] == 800
+
+
+def test_split_spread_portrait():
+    img = np.full((800, 300, 3), 255, np.uint8)
+    img[40:760, 50:240] = 0
+    assert imaging.split_spread(img, min_gutter=50) == [img]
+
+
+def test_split_spread_seam_position():
+    # split lands on the fold line, not the geometric middle (=400)
+    img = np.full((300, 800, 3), 255, np.uint8)
+    img[40:260, 50:310] = 0
+    img[40:260, 490:750] = 0
+    img[40:260, 350:365] = 0
+    halves = imaging.split_spread(img, min_gutter=50)
+    assert len(halves) == 2
+    assert 345 <= halves[0].shape[1] <= 370  # seam column, not 400
+
 
 
 def test_split_spread_forced():

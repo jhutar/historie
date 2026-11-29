@@ -104,11 +104,15 @@ class BaseProvider(ABC):
 - `content_bbox(img) -> (x, y, w, h)` — Otsu binarize, row/col ink
   projection, threshold at small fraction of max projection.
 - `crop_margins(img, padding) -> img` — via `content_bbox`.
-- `find_gutter(img) -> x | None` — in central band (40-60% width), widest
-  low-ink vertical run; must be ≥ `min_gutter` px and within 45-55% of
-  width. Returns split x or None.
-- `split_spread(img, min_gutter) -> list[np.ndarray]` — 1 or 2 halves,
-  each independently margin-cropped.
+- `find_gutter(img) -> x | None` — sewn-fold detection, landscape spreads
+  only (w > h; portraits → None). Column ink profile smoothed with a
+  Gaussian; low-ink runs (below 10% of median column ink) found in the
+  central band (25-75% width); the paper fold = darkest ridge between two
+  runs each ≥ min_gutter/2 wide, with inked flanks outside (image edges do
+  not count), near center (35-65% width). Returns fold x or None.
+- `split_spread(img, min_gutter) -> list[np.ndarray]` — landscape (w > h)
+  images split at the fold when found, else at the middle; portraits are
+  single pages returned untouched. `split_at` forces a coordinate.
 - `tile_vertical(img, n, overlap=0.10) -> list[np.ndarray]` — N horizontal
   strips with overlap; n=1 → [img].
 - `resize_cap(img, max_side) -> img` — downscale only if needed.
@@ -152,9 +156,14 @@ prepare.py --image X.jpg --out-dir D [--margin 40] [--min-gutter 50]
            [--debug] [--verbose]
 ```
 
-Steps: load (EXIF) → manual rotate → deskew → content bbox → gutter
-detection → split if warranted → per-half margin crop → save full-res JPEG
-crops from the ORIGINAL (pre-enhancement) image.
+Steps: load (EXIF) → manual rotate → deskew → content bbox → split
+decision → per-page margin crop → save full-res JPEG crops from the
+ORIGINAL (pre-enhancement) image.
+
+Split decision: portrait (w ≤ h) = single page; landscape (w > h) = spread,
+split at the sewn fold when `find_gutter` detects one, otherwise at the
+middle. `--no-split` forces a single page; `--split-at X` forces a
+coordinate.
 
 Outputs in `--out-dir`:
 - `<stem>_p1.jpg`, `<stem>_p2.jpg` (or just `_p1` for single page)
@@ -176,9 +185,10 @@ Outputs in `--out-dir`:
 `bbox` = `[x, y, w, h]` in original image coordinates. Single page = 1
 region (uniform downstream).
 
-Failure modes: gutter detection can fail on bleed-heavy scans → split
-decision + measured gutter width/position logged at INFO; `--no-split`
-forces single page; `--split-at X` forces manual coordinate.
+Failure modes: seam detection can miss a fold on bleed-heavy scans or
+photos without a visible stitching line → landscape falls back to a middle
+split (decision + measured x logged at INFO); `--no-split` forces single
+page; `--split-at X` forces manual coordinate.
 
 ## Tool: `transcribe.py`
 
