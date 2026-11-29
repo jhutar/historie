@@ -7,3 +7,10 @@ tools/out/
 
 # vim swap files
 .*.swp
+
+# local recon venv + browsers + session files (wiped/regenerated, never committed)
+tmp/
+downloads/
+
+# standalone downloader project (own git repo, never tracked here)
+downloader/
