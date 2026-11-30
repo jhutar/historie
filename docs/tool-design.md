@@ -101,9 +101,16 @@ class BaseProvider(ABC):
   frame: column/row with >50% pixels darker than 128 = frame. Applied
   first in prepare.py and transcribe.py (frame wastes tokens, confuses model).
 - `crop_dark_frame(img) -> (img, bbox | None)` — page_bbox + slice wrapper.
-- `content_bbox(img) -> (x, y, w, h)` — Otsu binarize, row/col ink
-  projection, threshold at small fraction of max projection.
-- `crop_margins(img, padding) -> img` — via `content_bbox`.
+- `paper_bbox(img) -> (x, y, w, h) | None` — bright-paper/page region for
+  photos: column/row belongs to paper when ≥ 40% of its pixels are brighter
+  than 160. Fully-paper images (flatbed scans, blank pages) → None. Trims
+  the dark table ramp that photos of books show toward the photo edge.
+- `content_bbox(img) -> (x, y, w, h)` — paper region when `paper_bbox`
+  finds one (book photos), else Otsu ink bbox (scan-like images).
+- `crop_margins_bbox(img, padding) -> (crop, bbox)` — via `content_bbox`;
+  paper crops keep only ≤ 8px pad (paper edge is the natural margin) so
+  dark photo-edge ramps stay out of the crop; ink crops keep full padding.
+- `crop_margins(img, padding) -> img` — `crop_margins_bbox` wrapper.
 - `find_gutter(img) -> x | None` — sewn-fold detection, landscape spreads
   only (w > h; portraits → None). Column ink profile smoothed with a
   Gaussian; low-ink runs (below 10% of median column ink) found in the
@@ -156,9 +163,9 @@ prepare.py --image X.jpg --out-dir D [--margin 40] [--min-gutter 50]
            [--debug] [--verbose]
 ```
 
-Steps: load (EXIF) → manual rotate → deskew → content bbox → split
-decision → per-page margin crop → save full-res JPEG crops from the
-ORIGINAL (pre-enhancement) image.
+Steps: load (EXIF) → manual rotate → deskew → split
+decision → per-page margin crop (dark frame, then paper/content bbox) →
+save full-res JPEG crops from the ORIGINAL (pre-enhancement) image.
 
 Split decision: portrait (w ≤ h) = single page; landscape (w > h) = spread,
 split at the sewn fold when `find_gutter` detects one, otherwise at the

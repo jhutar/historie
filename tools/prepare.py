@@ -63,11 +63,9 @@ def prepare(img, *, margin: int, min_gutter: int, no_split: bool,
     regions = []
     x_offset = 0
     for i, half in enumerate(halves, start=1):
-        crop = imaging.crop_margins(half, padding=margin)
-        cx, cy, cw, ch = imaging.content_bbox(half)
-        bbox = (x_offset + max(0, cx - margin), max(0, cy - margin),
-                min(half.shape[1], cw + 2 * margin), min(half.shape[0], ch + 2 * margin))
-        log.info("page p%d: half %dx%d, content bbox %s, crop %dx%d",
+        crop, (cx, cy, cw, ch) = imaging.crop_margins_bbox(half, padding=margin)
+        bbox = (x_offset + cx, cy, cw, ch)
+        log.info("page p%d: half %dx%d, crop bbox %s (crop %dx%d)",
                  i, half.shape[1], half.shape[0], bbox, crop.shape[1], crop.shape[0])
         regions.append((f"p{i}", bbox, crop))
         x_offset += half.shape[1]

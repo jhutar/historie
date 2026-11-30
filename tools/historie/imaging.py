@@ -158,7 +158,35 @@ def crop_dark_frame(img: np.ndarray, dark_thresh: int = 128,
     return img[y:y + h, x:x + w], (x, y, w, h)
 
 
-def content_bbox(img: np.ndarray) -> tuple[int, int, int, int]:
+def paper_bbox(img: np.ndarray, thr: int = 160, frac: float = 0.40,
+               min_cover: float = 0.30) -> tuple[int, int, int, int] | None:
+    """Bounding box (x, y, w, h) of the bright paper/page region, or None.
+
+    Photos of books show a dark brightness ramp running from the table
+    into the photo edge; the paper itself is the bright plateau. A
+    column/row belongs to paper when \u2265 frac of its pixels are brighter
+    than thr. Returns None when no distinct paper region exists (paper
+    covers the whole image, blank pages) so callers fall back to ink.
+    """
+    gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape
+    bright = (gray > thr).astype(np.float32)
+    col = bright.mean(axis=0)
+    row = bright.mean(axis=1)
+    cix = np.nonzero(col > frac)[0]
+    rix = np.nonzero(row > frac)[0]
+    if cix.size == 0 or rix.size == 0:
+        return None
+    x0, x1 = int(cix[0]), int(cix[-1])
+    y0, y1 = int(rix[0]), int(rix[-1])
+    if (x0, y0, x1 - x0 + 1, y1 - y0 + 1) == (0, 0, w, h):
+        return None  # whole image is paper: nothing to trim
+    if (x1 - x0 + 1) * (y1 - y0 + 1) < min_cover * w * h:
+        return None  # too small to be a page
+    return x0, y0, x1 - x0 + 1, y1 - y0 + 1
+
+
+def _ink_bbox(img: np.ndarray) -> tuple[int, int, int, int]:
     """Bounding box (x, y, w, h) of ink content via row/col projections."""
     binary = _ink_mask(img)
     col_proj = binary.sum(axis=0) / 255
@@ -177,15 +205,43 @@ def content_bbox(img: np.ndarray) -> tuple[int, int, int, int]:
     return x0, y0, x1 - x0 + 1, y1 - y0 + 1
 
 
-def crop_margins(img: np.ndarray, padding: int = 40) -> np.ndarray:
-    """Crop to ink bounding box with padding; returns full image if empty."""
-    x, y, w, h = content_bbox(img)
+def content_bbox(img: np.ndarray) -> tuple[int, int, int, int]:
+    """Bounding box (x, y, w, h) of the page content.
+
+    Paper region for photos of books (bright pages on a darker table),
+    falling back to the ink bounding box for scans where the paper covers
+    the whole image.
+    """
+    return paper_bbox(img) or _ink_bbox(img)
+
+
+def crop_margins_bbox(img: np.ndarray,
+                      padding: int = 40) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+    """Crop to content; returns (cropped_img, bbox_in_img).
+
+    Paper-based crops keep only a small pad (the paper edge is the natural
+    margin) so dark photo-edge ramps stay out; ink-based crops keep
+    ``padding`` around the text.
+    """
+    pb = paper_bbox(img)
+    if pb is not None:
+        x, y, w, h = pb
+        pad = min(8, padding)
+    else:
+        x, y, w, h = _ink_bbox(img)
+        pad = padding
     H, W = img.shape[:2]
-    x0 = max(0, x - padding)
-    y0 = max(0, y - padding)
-    x1 = min(W, x + w + padding)
-    y1 = min(H, y + h + padding)
-    return img[y0:y1, x0:x1]
+    x0 = max(0, x - pad)
+    y0 = max(0, y - pad)
+    x1 = min(W, x + w + pad)
+    y1 = min(H, y + h + pad)
+    return img[y0:y1, x0:x1], (x0, y0, x1 - x0, y1 - y0)
+
+
+def crop_margins(img: np.ndarray, padding: int = 40) -> np.ndarray:
+    """Crop to content with padding; returns full image if empty."""
+    crop, _ = crop_margins_bbox(img, padding)
+    return crop
 
 
 def _gutter_flank(col: np.ndarray, lo: int, hi: int, sub_lo: int, sub_hi: int) -> float | None:

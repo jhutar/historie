@@ -25,6 +25,41 @@ def test_content_bbox_blank_page_returns_full():
     assert imaging.content_bbox(img) == (0, 0, 200, 100)
 
 
+def make_photo_page(w=600, h=400, page=(60, 40, 480, 320)) -> np.ndarray:
+    """Bright page on a dark photo edge (table ramp), like a book photo."""
+    img = np.full((h, w, 3), 110, np.uint8)   # dark table
+    x, y, pw, ph = page
+    img[y:y + ph, x:x + pw] = 170             # bright-ish paper
+    img[y + 20:y + ph - 20, x + 20:x + pw - 20] = 120  # handwritten text zone
+    return img
+
+
+def test_paper_bbox_on_photo():
+    img = make_photo_page()
+    assert imaging.paper_bbox(img) == (60, 40, 480, 320)
+
+
+def test_paper_bbox_full_paper_is_none():
+    img = np.full((200, 300, 3), 200, np.uint8)
+    assert imaging.paper_bbox(img) is None
+
+
+def test_content_bbox_prefers_paper():
+    # photo: paper region wins over ink (text zone is inside paper anyway)
+    img = make_photo_page()
+    x, y, w, h = imaging.content_bbox(img)
+    assert (x, y, w, h) == (60, 40, 480, 320)
+
+
+def test_crop_margins_photo_strips_dark_edge():
+    img = make_photo_page(page=(60, 40, 480, 320))
+    crop, box = imaging.crop_margins_bbox(img, padding=40)
+    # paper pad is capped at 8: dark 60px table strip on the left stays out
+    assert box[0] == 52
+    assert box[1] == 32
+    assert crop.shape == (336, 496, 3)
+
+
 def test_crop_margins():
     img = make_page()
     crop = imaging.crop_margins(img, padding=10)
