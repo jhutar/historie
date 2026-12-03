@@ -1,4 +1,14 @@
 [
   {"old": "Špiklice", "modern": "Nová Seninka", "note": "historický český název vs. moderní"},
-  {"old": "Kolštejn", "modern": "Branná", "note": "historický český název vs. moderní"}
+  {"old": "Spieglitz", "modern": "Nová Seninka", "note": "historický německý název vs. moderní"},
+  {"old": "Spilix", "modern": "Nová Seninka", "note": "nejstarší písemná podoba z r. 1325"},
+  {"old": "Spielberg", "modern": "Nová Seninka", "note": "odvozený německý název (Strážný vrch)"},
+  {"old": "Speilendorf", "modern": "Nová Seninka", "note": "odvozený německý název (Strážná ves)"},
+  {"old": "Kolštejn", "modern": "Branná", "note": "historický český název vs. moderní"},
+  {"old": "Goldenstein", "modern": "Branná", "note": "historický německý název vs. moderní"},
+  {"old": "Kunzendorf", "modern": "Kunčice", "note": "historický německý název vs. moderní"},
+  {"old": "Stubenseifen", "modern": "Stříbrnice", "note": "historický německý název vs. moderní"},
+  {"old": "Altstadt", "modern": "Staré Město", "note": "historický německý název vs. moderní"},
+  {"old": "Mährisch Altstadt", "modern": "Staré Město", "note": "historický německý název vs. moderní"},
+  {"old": "Goldek", "modern": "Staré Město", "note": "původní název města ze 13. století (Zlatý kout)"}
 ]
