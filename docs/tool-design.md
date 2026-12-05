@@ -100,7 +100,10 @@ class BaseProvider(ABC):
 - `page_bbox(img) -> (x, y, w, h)` — paper area excluding dark scanner
   frame: column/row with >50% pixels darker than 128 = frame. Applied
   first in prepare.py and transcribe.py (frame wastes tokens, confuses model).
-- `crop_dark_frame(img) -> (img, bbox | None)` — page_bbox + slice wrapper.
+- `crop_dark_frame(img, gutter_cut=None) -> (img, bbox | None)` — page_bbox +
+  slice wrapper; `gutter_cut=(left, right)` from `find_page_gutter` tightens
+  the x-bounds to the paper start per side when it sits deeper than the frame
+  edge.
 - `paper_bbox(img) -> (x, y, w, h) | None` — bright-paper/page region for
   photos: column/row belongs to paper when ≥ 40% of its pixels are brighter
   than 160. Fully-paper images (flatbed scans, blank pages) → None. Trims
@@ -111,12 +114,23 @@ class BaseProvider(ABC):
   paper crops keep only ≤ 8px pad (paper edge is the natural margin) so
   dark photo-edge ramps stay out of the crop; ink crops keep full padding.
 - `crop_margins(img, padding) -> img` — `crop_margins_bbox` wrapper.
+- `_column_ink_profile(img) -> np.ndarray` — shared primitive: smoothed
+  per-column ink profile over the Otsu ink mask (pixel counts, Gaussian 15px).
+  Used by both `find_gutter` and `find_page_gutter`, so the two detections
+  never drift apart.
 - `find_gutter(img) -> x | None` — sewn-fold detection, landscape spreads
   only (w > h; portraits → None). Column ink profile smoothed with a
   Gaussian; low-ink runs (below 10% of median column ink) found in the
   central band (25-75% width); the paper fold = darkest ridge between two
   runs each ≥ min_gutter/2 wide, with inked flanks outside (image edges do
   not count), near center (35-65% width). Returns fold x or None.
+- `find_page_gutter(img, min_gutter) -> (left_cut, right_cut)` — binding-gutter
+  detection for single pages: edge-anchored run of near-saturated ink
+  (≥ 50% of column) at least `min_gutter` wide on either image edge (the dark
+  fold shadow where the page curves into the binding). Returns the absolute x
+  where paper begins per side, None when no qualifying band; all-dark images
+  → both None. Cut cannot land in text: handwriting columns stay far below
+  the 50% ink level.
 - `split_spread(img, min_gutter) -> list[np.ndarray]` — landscape (w > h)
   images split at the fold when found, else at the middle; portraits are
   single pages returned untouched. `split_at` forces a coordinate.
@@ -160,17 +174,27 @@ Scan → full-resolution page crops + manifest.
 ```
 prepare.py --image X.jpg --out-dir D [--margin 40] [--min-gutter 50]
            [--no-split] [--split-at X] [--rotate 0|90|180|270]
-           [--debug] [--verbose]
+           [--no-trim-gutter] [--debug] [--verbose]
 ```
 
-Steps: load (EXIF) → manual rotate → deskew → split
-decision → per-page margin crop (dark frame, then paper/content bbox) →
-save full-res JPEG crops from the ORIGINAL (pre-enhancement) image.
+Steps: load (EXIF) → manual rotate → crop dark frame, tightened to the
+binding-gutter fold on single pages via `find_page_gutter` → deskew → split
+decision → per-page margin crop (paper/content bbox) → save full-res JPEG
+crops from the ORIGINAL (pre-enhancement) image.
 
 Split decision: portrait (w ≤ h) = single page; landscape (w > h) = spread,
 split at the sewn fold when `find_gutter` detects one, otherwise at the
 middle. `--no-split` forces a single page; `--split-at X` forces a
 coordinate.
+
+Gutter trim: every image treated as a single page (portrait or `--no-split`)
+has `find_page_gutter` locate the dark fold shadow (band of ≥ `--min-gutter`
+wide near-saturated ink) on either edge; the dark-frame crop is then
+tightened to the paper start on that side — the incomplete page part (fold
+curvature + shadow) is cut away exactly at the stitch, never into text.
+Detector misses or light shadows → frame crop decides alone. `--no-trim-gutter`
+disables the trim. Spreads halves are unaffected: the split already lands on
+the fold.
 
 Outputs in `--out-dir`:
 - `<stem>_p1.jpg`, `<stem>_p2.jpg` (or just `_p1` for single page)

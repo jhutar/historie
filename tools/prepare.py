@@ -22,6 +22,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--margin", type=int, default=40, help="padding kept around content (px)")
     p.add_argument("--min-gutter", type=int, default=50, help="min gutter width for split (px)")
     p.add_argument("--no-split", action="store_true", help="never split, treat as single page")
+    p.add_argument("--no-trim-gutter", action="store_true",
+                   help="keep the binding-gutter shadow, do not trim to paper")
     p.add_argument("--split-at", type=int, default=None, help="force split at this x coordinate")
     p.add_argument("--rotate", type=int, choices=[0, 90, 180, 270], default=0,
                    help="manual rotation, clockwise")
@@ -90,7 +92,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.rotate:
         img = imaging.rotate(img, args.rotate)
         log.info("rotated %d deg -> %dx%d", args.rotate, img.shape[1], img.shape[0])
-    img, frame = imaging.crop_dark_frame(img)
+    gutter = None
+    single = args.no_split or img.shape[1] <= img.shape[0]
+    if not args.no_trim_gutter and single:
+        gutter = imaging.find_page_gutter(img, min_gutter=args.min_gutter)
+        if gutter != (None, None):
+            log.info("gutter band: paper starts at x=%s (left) / x=%s (right), trimming",
+                     gutter[0], gutter[1])
+    img, frame = imaging.crop_dark_frame(img, gutter_cut=gutter)
     if frame:
         log.info("page area %s, cropping dark frame", frame)
     img, angle = imaging.deskew(img)

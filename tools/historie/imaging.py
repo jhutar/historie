@@ -147,12 +147,24 @@ def page_bbox(img: np.ndarray, dark_thresh: int = 128, frac: float = 0.5) -> tup
 
 
 def crop_dark_frame(img: np.ndarray, dark_thresh: int = 128,
-                    frac: float = 0.5) -> tuple[np.ndarray, tuple[int, int, int, int] | None]:
+                    frac: float = 0.5,
+                    gutter_cut: tuple[int | None, int | None] | None = None,
+                    ) -> tuple[np.ndarray, tuple[int, int, int, int] | None]:
     """Crop the dark scanner frame off; returns (cropped_img, bbox) or (img, None).
 
     bbox is (x, y, w, h) of the kept page area; None if no frame was found.
+    ``gutter_cut`` = (left_cut, right_cut) from find_page_gutter: absolute x
+    where the binding-gutter shadow ends per side; x-bounds tighten to it when
+    it sits deeper inside than the detected frame edge.
     """
     x, y, w, h = page_bbox(img, dark_thresh, frac)
+    if gutter_cut is not None:
+        left, right = gutter_cut
+        if left is not None and left > x:
+            w -= left - x
+            x = left
+        if right is not None and right < x + w:
+            w = max(0, right - x)
     if (x, y, w, h) == (0, 0, img.shape[1], img.shape[0]):
         return img, None
     return img[y:y + h, x:x + w], (x, y, w, h)
@@ -244,6 +256,18 @@ def crop_margins(img: np.ndarray, padding: int = 40) -> np.ndarray:
     return crop
 
 
+def _column_ink_profile(img: np.ndarray) -> np.ndarray:
+    """Smoothed per-column ink projection over the Otsu ink mask.
+
+    Shared primitive for gutter detection: spreads (find_gutter) and single
+    pages (find_page_gutter) both analyze this profile. Values are ink pixel
+    counts (0..img height); callers normalize as needed.
+    """
+    binary = _ink_mask(img)
+    return cv2.GaussianBlur(binary.sum(axis=0).astype(np.float32),
+                            (1, 15), 5).reshape(-1) / 255
+
+
 def _gutter_flank(col: np.ndarray, lo: int, hi: int, sub_lo: int, sub_hi: int) -> float | None:
     """Median of the smoothed profile over a flanking stretch, or None if empty.
 
@@ -278,9 +302,7 @@ def find_gutter(img: np.ndarray, min_gutter: int = 50,
     h, w = img.shape[:2]
     if w <= h:
         return None
-    binary = _ink_mask(img)
-    col = cv2.GaussianBlur(binary.sum(axis=0).astype(np.float32),
-                           (1, 15), 5).reshape(-1) / 255
+    col = _column_ink_profile(img)
     positive = col[col > 0]
     med = float(np.median(positive)) if positive.size else 0.0
     thr = max(2.0, low_frac * med)
@@ -324,6 +346,34 @@ def find_gutter(img: np.ndarray, min_gutter: int = 50,
         if col[ridge] > ridge_ratio * run_ink and 0.35 * w <= ridge <= 0.65 * w:
             return ridge
     return None
+
+
+def find_page_gutter(img: np.ndarray, min_gutter: int = 50,
+                     ink_thr: float = 0.5) -> tuple[int | None, int | None]:
+    """Find the binding gutter (dark fold shadow) at either edge of a single page.
+
+    Single pages scanned from a bound book show a dark ramp where the paper
+    curves into the binding: an edge-anchored run of columns with ink fraction
+    at/above ``ink_thr``. Returns (left_cut, right_cut): the absolute x where
+    paper begins on each side, or None when no qualifying band exists there.
+    A band must be at least min_gutter px wide and must end at real paper
+    (never covers the whole image). Text cannot be cut: handwriting columns
+    stay far below ink_thr.
+    """
+    col = _column_ink_profile(img) / img.shape[0]
+    w = col.size
+    left = right = None
+    end = 0
+    while end < w and col[end] >= ink_thr:
+        end += 1
+    if end >= min_gutter and end < w:
+        left = end
+    start = w - 1
+    while start >= 0 and col[start] >= ink_thr:
+        start -= 1
+    if w - 1 - start >= min_gutter and start >= 0:
+        right = start + 1
+    return left, right
 
 
 def split_spread(img: np.ndarray, min_gutter: int = 50,

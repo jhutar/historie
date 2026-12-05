@@ -73,6 +73,34 @@ def test_main_end_to_end(tmp_path):
     assert manifest["regions"][1]["bbox"][0] >= 400
 
 
+def test_main_gutter_trim(tmp_path):
+    # single portrait page: brightness-ramp binding shadow on the left
+    # (like a real fold curvature), then clean paper, then text lines
+    img = np.full((800, 500, 3), 255, np.uint8)
+    for x in range(200):
+        img[:, x] = int(40 + x / 200 * 200)  # dark ramp fading to paper
+    for y in range(100, 700, 40):
+        img[y:y + 8, 320:480] = 0
+    src = tmp_path / "gut.jpg"
+    import cv2
+    cv2.imwrite(str(src), img)
+
+    def run(extra):
+        out = tmp_path / ("out" + (extra or "_x"))
+        rc = prepare.main(["--image", str(src), "--out-dir", str(out)] + (extra.split() if extra else []))
+        assert rc == 0
+        manifest = json.loads((out / "gut_regions.json").read_text())
+        assert len(manifest["regions"]) == 1
+        bbox = manifest["regions"][0]["bbox"]
+        crop = cv2.imread(str(out / manifest["regions"][0]["output"]))
+        return crop.shape[1], bbox[0]
+
+    w_trim, x_trim = run("")
+    w_keep, x_keep = run("--no-trim-gutter")
+    assert w_trim < w_keep  # gutter cut removed the ramp tail
+    assert x_trim > x_keep  # page content now starts at real paper
+
+
 def test_main_missing_image(tmp_path):
     assert prepare.main(["--image", str(tmp_path / "nope.jpg"),
                          "--out-dir", str(tmp_path / "out")]) == 1

@@ -109,6 +109,63 @@ def test_find_gutter_landscape_dense_edges():
     assert imaging.find_gutter(img, min_gutter=50) is None
 
 
+def test_find_page_gutter_left():
+    # single page: dark binding ramp on the left, text after a paper margin
+    img = np.full((400, 800, 3), 255, np.uint8)
+    img[:, 0:200] = 0            # binding shadow (dark ramp)
+    img[40:360, 450:750] = 0     # text block
+    left, right = imaging.find_page_gutter(img, min_gutter=50)
+    assert left is not None and 180 <= left <= 220
+    assert right is None
+
+
+def test_find_page_gutter_right():
+    img = np.full((400, 800, 3), 255, np.uint8)
+    img[40:360, 50:350] = 0      # text block
+    img[:, 600:800] = 0          # binding shadow on the right
+    left, right = imaging.find_page_gutter(img, min_gutter=50)
+    assert left is None
+    assert right is not None and 580 <= right <= 620
+
+
+def test_find_page_gutter_none():
+    # text spans most of the width, edges clean: no band
+    img = make_page(w=800, h=400, ink_box=(50, 40, 700, 320))
+    assert imaging.find_page_gutter(img, min_gutter=50) == (None, None)
+
+
+def test_find_page_gutter_too_narrow():
+    img = np.full((400, 800, 3), 255, np.uint8)
+    img[:, 0:30] = 0             # band below min_gutter
+    img[40:360, 100:750] = 0
+    assert imaging.find_page_gutter(img, min_gutter=50) == (None, None)
+
+
+def test_find_page_gutter_all_dark():
+    img = np.full((400, 800, 3), 0, np.uint8)
+    assert imaging.find_page_gutter(img, min_gutter=50) == (None, None)
+
+
+def test_crop_dark_frame_gutter_cut():
+    # dark frame wider than the detected band: gutter cut tightens x-bounds
+    img = np.full((400, 800, 3), 255, np.uint8)
+    img[:, 0:300] = 0
+    img[:, 701:800] = 0
+    crop, bbox = imaging.crop_dark_frame(img, gutter_cut=(350, 600))
+    x, y, w, h = bbox
+    assert (x, y, w, h) == (350, 0, 250, 400)
+    assert crop.shape[1] == 250
+
+
+def test_crop_dark_frame_gutter_noop_when_shallower():
+    # gutter cut outside the frame edge: nothing changes
+    img = np.full((400, 800, 3), 255, np.uint8)
+    img[:, 0:300] = 0
+    img[:, 701:800] = 0
+    _crop, bbox = imaging.crop_dark_frame(img, gutter_cut=(150, 760))
+    assert bbox == (300, 0, 401, 400)
+
+
 def test_split_spread():
     img = np.full((300, 800, 3), 255, np.uint8)
     img[40:260, 50:330] = 0
