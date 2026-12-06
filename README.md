@@ -76,6 +76,29 @@ uv run translate.py --input out/transcripts/scan_p1.md --out out/translations/sc
 Output `Z.md`: frontmatter (source transcript, language, provider, model,
 date) + `## Moderní český překlad` and `## Poznámky` sections.
 
+## En-mass workflow
+
+```
+for f in ../data/spiklice-1799-1879-relevantni/*.jpg; do
+    echo "Preparing $f"
+    uv run prepare.py --image "$f" --out-dir ../data/spiklice-1799-1879-relevantni/prepared/ --no-split
+done
+
+read GEMINI_API_KEY
+export GEMINI_API_KEY
+for f in ../data/spiklice-1799-1879-relevantni/prepared/*.jpg; do
+    echo "Transcribing $f"
+    f_md="$( echo "$f" | sed -e 's|/prepared/|/transcribed/|g' -e 's|\.jpg$|.md|g' )"
+    uv run transcribe.py --image "$f" --out "$f_md" --provider gemini --model gemini-3.5-flash-lite --lang de --tiles 4 --self-correct --glossary ../glossary/glossary.json
+done
+
+for f_md in ../data/spiklice-1799-1879-relevantni/transcribed/*.md; do
+    echo "Translating $f_md"
+    f_cz="$( echo "$f_md" | sed -e 's|/transcribed/|/translated/|g' )"
+    uv run translate.py --input "$f_md" --out "$f_cz" --provider gemini --model gemini-3.5-flash-lite --glossary ../glossary/glossary.json
+done
+```
+
 ## Development
 
 From `tools/`:
