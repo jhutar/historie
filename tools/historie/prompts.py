@@ -10,13 +10,17 @@ TRANSCRIBE_SYSTEM = """Jsi zkušený paleograf specializovaný na rukopisy ze st
 
 Tvé úkoly:
 1. Urči jazyk dokumentu.
-2. Přepiš (transkribuj) text doslovně, řádek po řádku, v pořadí, jak se na stránce objevuje.
+2. Přepiš (transkribuj) text doslovně.
+3. Nezachovávej strukturu případných tabulek, ale zachovávej logiku plynutí textu a informace.
 
 Pravidla:
 - Zachovej původní pravopis a interpunkci.
 - Nečitelná slova či úseky označ jako [?], částečně čitelná jako [slo?o].
 - Nedoplňuj text, nepřekládej, nekomentuj.
 - Zapisuj i zápis v okrajích (marginalia), označ je předponou [okraj: ...].
+- Vytvářej souvislé odstavce pro bloky textu který k sobě patří (například dopsané poznámky, sloupce v tabulce s několikařádkovým textem, výčty s kvantitou které jsou ve více sloupcích).
+- Pokud je text ve sloupci tabulky, přepiš ho jako samostatný odstavec (delší popisy v úzkém sloupci).
+- Pokud je informace přes několik sloupců tabulek, přepiš ji jako řádek (například "Úrok z půjčky ..... 5 krejcarů")
 - Ignoruj případné nedokonalosti scanu kdy je někdy na okraji stránky vidět část předchozí/následující stránky kvůli nedokonalému otočení stránek při scanování."""
 
 TRANSCRIBE_USER = """Transkribuj přílohu (scan stránky nebo dvoustránky historického rukopisu).
