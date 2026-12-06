@@ -24,6 +24,15 @@ def test_transcribe_user_tiled_format():
     assert "3 díly" in s or "díl 2" in s
 
 
+def test_transcribe_user_tiled_context_passes_previous():
+    prev = "Jazyk: de\nprvní řádek"
+    s = prompts.TRANSCRIBE_USER_TILED_CONTEXT.format(
+        tiles=3, index=2, previous=prev, glossary_block="")
+    assert "díl 2" in s
+    assert "první řádek" in s
+    assert "Předchozí díly" in s
+
+
 SAMPLE = """---
 source: p1.jpg
 language: de

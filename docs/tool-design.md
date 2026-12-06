@@ -161,6 +161,13 @@ class BaseProvider(ABC):
   preserve original spelling, mark illegible as `[?]`, detect language.
 - `TRANSCRIBE_USER`: image + instruction → frontmatter (language, notes) +
   transcript body.
+- `TRANSCRIBE_USER_TILED`: per-tile variant; emits the `Jazyk:` line and
+  instructs to skip lines cut at strip edges (< 50% visible).
+- `TRANSCRIBE_USER_TILED_CONTEXT`: used for tiles 2+; embeds the
+  transcripts of all previous tiles (`{previous}`) as context so text
+  spanning tile borders (narrow table columns, multi-line entries) stays
+  consistent. Tells the model not to repeat content from previous tiles
+  and not to emit a second `Jazyk:` line.
 - `SELF_CORRECT_USER`: transcript + image → fix against image.
 - `TRANSLATE_SYSTEM` / `TRANSLATE_USER`: transcript → modern Czech
   translation + notes section (uncertain readings, glossary hits).
@@ -239,9 +246,14 @@ transcribe.py --image X.jpg --out Y.md
 ```
 
 Flow per tile: preprocess (rotate → deskew → enhance → resize cap) →
-provider.transcribe_image → collect. Tiles merged in order; per-tile prompt
-instructs: "line cut at strip edge → include only if >50% visible" (avoids
-duplicate lines in overlap).
+provider.transcribe_image → collect. Tile 1 uses `TRANSCRIBE_USER_TILED`;
+tiles 2+ use `TRANSCRIBE_USER_TILED_CONTEXT`, whose prompt embeds the
+transcripts of all previous tiles (their output, joined in order) so later
+tiles can anchor on already-read text — important for narrow table columns
+whose content flows across several strips. Per-tile prompt instructs:
+"line cut at strip edge → include only if >50% visible" (avoids duplicate
+lines in overlap) and, for tiles 2+, "do not repeat content already
+present in previous tiles". Tiles merged in order.
 
 Output `Y.md`:
 

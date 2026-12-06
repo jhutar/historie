@@ -77,8 +77,18 @@ def transcribe(args) -> tuple[str, str]:
                          i, strip.shape[1], strip.shape[0], capped.shape[1], capped.shape[0])
                 strip = capped
         if args.tiles > 1:
-            prompt = prompts.TRANSCRIBE_USER_TILED.format(
-                tiles=args.tiles, index=i, glossary_block=glossary_block)
+            if parts:
+                # tiles 2+: give the model the previous tiles' transcripts as
+                # context (continuity across tile borders, e.g. narrow table columns)
+                prev = "\n\n".join(parts)
+                prompt = prompts.TRANSCRIBE_USER_TILED_CONTEXT.format(
+                    tiles=args.tiles, index=i, previous=prev,
+                    glossary_block=glossary_block)
+                log.info("tile %d: prompt includes transcript of %d previous tile(s)",
+                         i, len(parts))
+            else:
+                prompt = prompts.TRANSCRIBE_USER_TILED.format(
+                    tiles=args.tiles, index=i, glossary_block=glossary_block)
         else:
             prompt = prompts.TRANSCRIBE_USER.format(glossary_block=glossary_block)
         log.info("tile %d/%d: %dx%d, est. %d tokens (%s)", i, len(strips),

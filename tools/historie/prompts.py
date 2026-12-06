@@ -40,6 +40,20 @@ Následně přepiš celý text podle pravidel.
 Doplňkový slovník:
 {glossary_block}"""
 
+TRANSCRIBE_USER_TILED_CONTEXT = """Transkribuj přílohu (vodorovný úsek stránky historického rukopisu, celek je rozdělen na {tiles} dílů, toto je díl {index}).
+
+Pro přesnost je níže transkripce všech předchozích dílů. Použij ji jako kontext: navazuj na ni, zachovej konzistenci jmen, čísel a názvů, dohady označené [?] v předchozích dílech případně upřesni podle toho, co vidíš v tomto dílu.
+
+Přepiš pouze text viditelný v příloze (tento díl). Neopakuj text, který už je obsažen v předchozích dílech.
+Řádek řezaný na horní či dolní hraně úseku přepiš pouze pokud je vidět alespoň polovina.
+Na začátek nepiš řádek `Jazyk:` — jazyk určuje první díl.
+
+Předchozí díly:
+{previous}
+
+Doplňkový slovník:
+{glossary_block}"""
+
 SELF_CORRECT_SYSTEM = """Jsi zkušený paleograf. Zkontroluj transkripci historického rukopisu proti jeho scanu a oprav chyby: vynechaná slova, špatně přečtená písmena, zaměněné řádky. Zachovej původní pravopis. Nečitelné úseky označ [?]. Vrať pouze opravený text transkripce bez komentářů."""
 
 SELF_CORRECT_USER = """Níže je transkripce scanu (příloha). Porovnej se scanem a oprav chyby:
